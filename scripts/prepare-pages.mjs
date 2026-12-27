@@ -25,7 +25,10 @@ for (const path of files) {
     `Unexpected public file: ${path}`,
   );
 }
-const html = readFileSync(join(root, "index.html"), "utf8");
+const validatedBytes = new Map();
+const htmlBytes = readFileSync(join(root, "index.html"));
+validatedBytes.set("index.html", htmlBytes);
+const html = htmlBytes.toString("utf8");
 assert(html.includes("<title>カイセン</title>"), "Expected Kaisen entry point");
 const assets = [...html.matchAll(/(?:src|href)="(\.\/assets\/[^"]+)"/g)].map(
   (match) => match[1].slice(2),
@@ -36,12 +39,18 @@ assert(!/(?:src|href)="\/(?!\/)/.test(html), "Root-relative URLs break the Pages
 for (const path of assets) assert(files.includes(path), `Missing public asset: ${path}`);
 assert(files.includes("third-party-notices.txt"), "Missing third-party notices");
 for (const path of files.filter((path) => path.endsWith(".js"))) {
-  assert(!readFileSync(join(root, path), "utf8").includes("__kaisenReadState"),
+  const bytes = readFileSync(join(root, path));
+  validatedBytes.set(path, bytes);
+  assert(!bytes.toString("utf8").includes("__kaisenReadState"),
     "Development observation hook must not be published");
 }
-const hashes = Object.fromEntries(files.map((path) => [
-  path, createHash("sha256").update(readFileSync(join(root, path))).digest("hex"),
-]));
+const hashes = Object.fromEntries(files.map((path) => {
+  const bytes = readFileSync(join(root, path));
+  if (validatedBytes.has(path)) {
+    assert(bytes.equals(validatedBytes.get(path)), `Validated public file changed before receipt: ${path}`);
+  }
+  return [path, createHash("sha256").update(bytes).digest("hex")];
+}));
 const manifest = { repository: "chameleonjp-lab/kaisen", commit, files: hashes };
 writeFileSync(join(root, "deployment.json"), JSON.stringify(manifest, null, 2) + "\n");
 console.log(JSON.stringify(manifest, null, 2));
